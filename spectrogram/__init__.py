@@ -1,0 +1,1 @@
+"""Live system-audio spectrogram."""
