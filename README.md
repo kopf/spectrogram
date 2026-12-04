@@ -25,6 +25,33 @@ virtual audio driver is required, and playback is not muted.
 To run tests, use `make test`. To start without rebuilding, use `uv run spectrogram`
 after `make build`.
 
+## Command-line options
+
+All display settings can be set at startup. Run `uv run spectrogram --help` for
+the complete list:
+
+| Option | Values | Default |
+| --- | --- | --- |
+| `--history` | `5`, `10`, `25`, or `60` seconds | `25` |
+| `--min-hz`, `--max-hz` | Frequency range in Hz | `16.35`, `17000` |
+| `--floor-db`, `--ceiling-db` | Display intensity range in dB | `-90`, `0` |
+| `--resolution` | `fast`, `balanced`, `detailed` | `detailed` |
+| `--palette` | `fire`, `ice`, `grayscale` | `fire` |
+| `--paused` | Start with the display paused | Not paused |
+| `--no-controls` | Hide controls and status | Controls shown |
+| `--no-axes` | Hide both frequency and time axes | Axes shown |
+
+For example:
+
+```sh
+make run ARGS="--resolution fast --history 10 --no-controls --no-axes"
+```
+
+With both controls and axes hidden, only the spectrogram is shown in the window;
+errors still appear in a dialog. A hidden paused display can be resumed by
+restarting without `--paused`. The actual capture sample rate determines the
+maximum valid frequency, so an out-of-range value is reported after capture starts.
+
 ## Display and controls
 
 Time runs from left to right, with the most recent audio at the right edge.

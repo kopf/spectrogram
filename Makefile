@@ -11,7 +11,7 @@ $(HELPER)/MacOS/spectrogram-capture: native/capture.swift native/Info.plist
 	codesign --force --sign - build/SpectrogramCapture.app
 
 run: build
-	uv run spectrogram
+	uv run spectrogram $(ARGS)
 
 test:
 	uv run --extra dev pytest

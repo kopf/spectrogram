@@ -73,3 +73,82 @@ def test_invalid_settings_and_device_change(window):
     window.update_audio()
     assert previous.stopped
     assert window.capture is not previous
+
+
+def test_command_line_settings_are_applied(monkeypatch):
+    application = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    monkeypatch.setattr(app, "Capture", FakeCapture)
+    options = app.parse_args([
+        "--history", "10", "--min-hz", "30.5", "--max-hz", "12000",
+        "--floor-db", "-80", "--ceiling-db", "-5", "--resolution", "fast",
+        "--palette", "ice", "--paused",
+    ])
+    window = app.Window(options)
+    try:
+        window.capture.events.put(("rate", 48000))
+        window.update_audio()
+        settings = window.analyzer.settings
+        assert (settings.history_seconds, settings.low_hz, settings.high_hz) == (10, 30.5, 12000)
+        assert settings.fft_size == 8192
+        assert window.floor.value() == -80
+        assert window.ceiling.value() == -5
+        assert window.palette.currentText() == "Ice"
+        assert window.pause.isChecked()
+        assert window.pause.text() == "Resume display"
+        window.capture.audio.put(np.ones((8192, 2), dtype=np.float32))
+        window.update_audio()
+        assert window.analyzer.columns == 0
+    finally:
+        window.close()
+        application.processEvents()
+
+
+@pytest.mark.parametrize(("controls", "axes"), [(True, True), (True, False), (False, True), (False, False)])
+def test_visibility_options(monkeypatch, controls, axes):
+    application = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    monkeypatch.setattr(app, "Capture", FakeCapture)
+    options = app.parse_args([
+        "--controls" if controls else "--no-controls",
+        "--axes" if axes else "--no-axes",
+    ])
+    window = app.Window(options)
+    window.show()
+    application.processEvents()
+    try:
+        assert window.history.isVisible() == controls
+        assert window.status.isVisible() == controls
+        assert window.plot.getAxis("left").isVisible() == axes
+        assert window.plot.getAxis("bottom").isVisible() == axes
+        if not controls and not axes:
+            assert window.centralWidget().layout().contentsMargins().left() == 0
+    finally:
+        window.close()
+        application.processEvents()
+
+
+def test_hidden_controls_still_report_capture_and_settings_errors(monkeypatch):
+    application = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    monkeypatch.setattr(app, "Capture", FakeCapture)
+    window = app.Window(app.parse_args(["--no-controls"]))
+    try:
+        window.capture.events.put(("rate", 22050))
+        window.update_audio()
+        assert "Invalid settings" in window.error_dialog.text()
+        window.error_dialog.close()
+        window.capture.events.put(("error", "capture unavailable"))
+        window.update_audio()
+        assert "capture unavailable" in window.error_dialog.text()
+    finally:
+        window.close()
+        application.processEvents()
+
+
+@pytest.mark.parametrize("arguments", [
+    ["--history", "12"], ["--min-hz", "nan"], ["--min-hz", "10.123"],
+    ["--min-hz", "100", "--max-hz", "100"], ["--floor-db", "-1", "--ceiling-db", "-2"],
+    ["--palette", "unknown"], ["--resolution", "unknown"],
+])
+def test_invalid_command_line_settings_are_rejected(arguments):
+    with pytest.raises(SystemExit) as exc:
+        app.parse_args(arguments)
+    assert exc.value.code == 2
