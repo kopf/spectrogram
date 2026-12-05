@@ -10,7 +10,7 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
-from .capture import Capture
+from .capture import Capture, check_requirements
 from .processing import Settings, Spectrogram
 
 
@@ -184,7 +184,7 @@ class Window(QtWidgets.QMainWindow):
         self.last_audio = 0.0
         self.failed = False
         self.image.clear()
-        self.status.setText("Starting system audio capture; allow access if macOS asks.")
+        self.status.setText("Starting system audio capture; allow access if prompted.")
         try:
             self.capture.start()
         except (OSError, RuntimeError) as error:
@@ -257,7 +257,13 @@ class Window(QtWidgets.QMainWindow):
             elif kind == "error":
                 self.failed = True
                 retry = "restart capture" if self.show_controls else "restart the application"
-                self.report_error(f"Capture failed: {value}. Check System Settings → Privacy & Security → System Audio Recording, then {retry}.")
+                if sys.platform == "darwin":
+                    guidance = "Check System Settings → Privacy & Security → System Audio Recording"
+                elif sys.platform.startswith("linux"):
+                    guidance = "Check that PulseAudio or PipeWire is running and the default output is active"
+                else:
+                    guidance = "Check the system audio configuration"
+                self.report_error(f"Capture failed: {value}. {guidance}, then {retry}.")
             elif kind == "device_changed":
                 self.start_capture()
                 return
@@ -287,6 +293,10 @@ class Window(QtWidgets.QMainWindow):
 
 def main() -> None:
     options = parse_args()
+    try:
+        check_requirements()
+    except RuntimeError as error:
+        raise SystemExit(f"Cannot start: {error}") from None
     app = QtWidgets.QApplication([sys.argv[0]])
     window = Window(options)
     window.show()

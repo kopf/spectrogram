@@ -1,12 +1,14 @@
 # System Spectrogram
 
 A live, scrolling spectrogram of system audio, inspired by the foobar2000 visualizer.
-The first version supports macOS 14.2 or newer. Audio stays on the computer; the app
-does not record, export, or transmit it.
+Audio stays on the computer; the app does not record, export, or transmit it.
 
 ## Requirements and running
 
-- macOS 14.2+, with the Xcode command-line tools (`xcode-select --install`).
+- macOS 14.2+, with the Xcode command-line tools (`xcode-select --install`); or
+- Linux with a running PulseAudio-compatible server (PulseAudio or PipeWire with
+  `pipewire-pulse`) and the `pactl`/`parec` commands (`pulseaudio-utils` on many
+  distributions).
 - [uv](https://docs.astral.sh/uv/) for the Python environment.
 
 From the project directory:
@@ -16,14 +18,18 @@ uv sync --extra dev
 make run
 ```
 
-`make run` builds a small Swift Core Audio helper in a locally signed app bundle
-and starts the Python UI. The bundle provides the identity and usage description
-needed for macOS system-audio permission; it is not a distributable signed app.
-The first time capture starts, allow system audio recording when prompted. No
-virtual audio driver is required, and playback is not muted.
+On macOS, `make run` builds a small Swift Core Audio helper in a locally signed app
+bundle and starts the Python UI. The bundle provides the identity and usage
+description needed for macOS system-audio permission; it is not a distributable
+signed app. The first time capture starts, allow system audio recording when
+prompted. On Linux, `make run` captures the monitor source for the default output
+through PulseAudio or PipeWire. No virtual audio driver is required, and playback
+is not muted.
 
 To run tests, use `make test`. To start without rebuilding, use `uv run spectrogram`
-after `make build`.
+after `make build`. If required capture tools or the macOS helper are missing,
+the application reports the problem and exits before opening a window. On Ubuntu
+and Debian, install the Linux tools with `sudo apt install pulseaudio-utils`.
 
 ## Command-line options
 
@@ -69,14 +75,17 @@ Use **Restart capture** to recover from an error or retry permission.
 
 ## Troubleshooting
 
-- If prompted, grant access under System Settings → Privacy & Security → System
-  Audio Recording, then restart capture. macOS may attribute the request to the
-  helper or its launching application.
+- On macOS, if prompted, grant access under System Settings → Privacy & Security →
+  System Audio Recording, then restart capture. macOS may attribute the request to
+  the helper or its launching application.
+- On Linux, make sure PulseAudio or PipeWire with `pipewire-pulse` is running, the
+  intended output is the default, and `pactl`/`parec` are installed.
 - If the display says it is waiting, play audio and check that the correct system
   output is active. Some protected or otherwise unavailable streams may not be
   capturable. An entirely silent stream is not proof of permission being denied.
-- The capture helper restarts when the default output changes. Capture errors and
-  buffer overruns are shown in the window rather than silently ignored.
+- On macOS, the capture helper restarts when the default output changes. On Linux,
+  restart capture after changing the default output. Capture errors and buffer
+  overruns are shown in the window rather than silently ignored.
 - `make build` requires the macOS SDK and Swift compiler provided by Xcode or the
-  command-line tools. The helper is deliberately macOS-specific; Windows and Linux
-  capture backends are not yet implemented.
+  command-line tools on macOS. Linux does not build a helper; Windows is not
+  supported.

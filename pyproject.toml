@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "system-spectrogram"
 version = "0.1.0"
-description = "A live spectrogram of macOS system audio"
+description = "A live spectrogram of system audio on macOS and Linux"
 requires-python = ">=3.11"
 dependencies = [
     "numpy>=2.0",

@@ -8,7 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6 import QtWidgets
 
-from spectrogram import app
+from spectrogram import app, capture
 
 
 class FakeCapture:
@@ -141,6 +141,30 @@ def test_hidden_controls_still_report_capture_and_settings_errors(monkeypatch):
     finally:
         window.close()
         application.processEvents()
+
+
+@pytest.mark.parametrize("missing", [("pactl",), ("parec",), ("pactl", "parec")])
+def test_missing_linux_requirements_exit_before_creating_window(monkeypatch, missing):
+    monkeypatch.setattr(capture.sys, "platform", "linux")
+    monkeypatch.setattr(capture.shutil, "which", lambda command: None if command in missing else f"/usr/bin/{command}")
+    monkeypatch.setattr(app.sys, "argv", ["spectrogram"])
+    monkeypatch.setattr(app.QtWidgets, "QApplication", lambda *args: pytest.fail("GUI must not start"))
+
+    with pytest.raises(SystemExit) as exc:
+        app.main()
+    message = str(exc.value.code)
+    assert all(command in message for command in missing)
+    assert "pulseaudio-utils" in message
+
+
+def test_missing_macos_helper_exits_before_creating_window(monkeypatch):
+    monkeypatch.setattr(capture.sys, "platform", "darwin")
+    monkeypatch.setattr(capture.Path, "is_file", lambda self: False)
+    monkeypatch.setattr(app.sys, "argv", ["spectrogram"])
+    monkeypatch.setattr(app.QtWidgets, "QApplication", lambda *args: pytest.fail("GUI must not start"))
+
+    with pytest.raises(SystemExit, match="make build"):
+        app.main()
 
 
 @pytest.mark.parametrize("arguments", [

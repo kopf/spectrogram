@@ -1,6 +1,7 @@
 """Read a bounded stream from the platform-specific capture process."""
 
 import queue
+import shutil
 import struct
 import subprocess
 import sys
@@ -10,6 +11,10 @@ from typing import BinaryIO
 
 import numpy as np
 from numpy.typing import NDArray
+
+LINUX_SAMPLE_RATE = 48000
+LINUX_PACKET_BYTES = 4096
+MACOS_HELPER = Path(__file__).resolve().parent.parent / "build/SpectrogramCapture.app/Contents/MacOS/spectrogram-capture"
 
 
 def read_exact(stream: BinaryIO, size: int) -> bytes:
@@ -40,6 +45,44 @@ def read_packet(stream: BinaryIO) -> NDArray[np.float32]:
     return np.frombuffer(read_exact(stream, size), dtype="<f4").reshape(-1, 2)
 
 
+def read_pcm_packet(stream: BinaryIO) -> NDArray[np.float32]:
+    return np.frombuffer(read_exact(stream, LINUX_PACKET_BYTES), dtype="<f4").reshape(-1, 2)
+
+
+def check_linux_requirements() -> None:
+    missing = [command for command in ("pactl", "parec") if shutil.which(command) is None]
+    if missing:
+        raise RuntimeError(
+            f"Linux audio capture requires 'pactl' and 'parec' (provided by pulseaudio-utils). "
+            f"Missing from PATH: {', '.join(missing)}."
+        )
+
+
+def check_requirements() -> None:
+    if sys.platform == "darwin":
+        if not MACOS_HELPER.is_file():
+            raise RuntimeError("Capture helper is missing. Run 'make build' first.")
+    elif sys.platform.startswith("linux"):
+        check_linux_requirements()
+    else:
+        raise RuntimeError("System audio capture is supported on macOS and Linux.")
+
+
+def linux_monitor_source() -> str:
+    check_linux_requirements()
+    try:
+        result = subprocess.run(
+            ["pactl", "get-default-sink"], check=True, capture_output=True, text=True,
+        )
+    except subprocess.CalledProcessError as error:
+        detail = error.stderr.strip()
+        raise RuntimeError(f"Unable to detect the default audio output with pactl: {detail or error}") from error
+    sink = result.stdout.strip()
+    if not sink:
+        raise RuntimeError("No default audio output is configured.")
+    return f"{sink}.monitor"
+
+
 class Capture:
     def __init__(self) -> None:
         self.audio: queue.Queue[NDArray[np.float32]] = queue.Queue(maxsize=32)
@@ -49,12 +92,18 @@ class Capture:
         self.thread: threading.Thread | None = None
 
     def start(self) -> None:
-        if sys.platform != "darwin":
-            raise RuntimeError("System audio capture currently requires macOS 14.2 or newer")
-        helper = Path(__file__).resolve().parent.parent / "build/SpectrogramCapture.app/Contents/MacOS/spectrogram-capture"
-        if not helper.is_file():
-            raise RuntimeError("Capture helper is missing. Run 'make build' first.")
-        self.process = subprocess.Popen([str(helper)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if sys.platform == "darwin":
+            check_requirements()
+            command = [str(MACOS_HELPER)]
+        elif sys.platform.startswith("linux"):
+            source = linux_monitor_source()
+            command = [
+                "parec", f"--device={source}", "--format=float32le", f"--rate={LINUX_SAMPLE_RATE}",
+                "--channels=2", "--raw",
+            ]
+        else:
+            raise RuntimeError("System audio capture is supported on macOS and Linux.")
+        self.process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.thread = threading.Thread(target=self._read, daemon=True)
         self.thread.start()
 
@@ -63,10 +112,13 @@ class Capture:
         assert self.process.stdout is not None
         assert self.process.stderr is not None
         try:
-            rate = read_header(self.process.stdout)
+            if sys.platform.startswith("linux"):
+                rate = LINUX_SAMPLE_RATE
+            else:
+                rate = read_header(self.process.stdout)
             self.events.put(("rate", rate))
             while not self.stopping.is_set():
-                packet = read_packet(self.process.stdout)
+                packet = read_pcm_packet(self.process.stdout) if sys.platform.startswith("linux") else read_packet(self.process.stdout)
                 try:
                     self.audio.put_nowait(packet)
                 except queue.Full:
